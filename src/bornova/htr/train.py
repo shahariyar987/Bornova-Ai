@@ -126,9 +126,11 @@ def main() -> None:
             scaler.scale(loss).backward()
             scaler.unscale_(opt)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 5.0)
+            scale_before = scaler.get_scale()
             scaler.step(opt)
             scaler.update()
-            sched.step()
+            if scaler.get_scale() >= scale_before:  # the optimizer really stepped
+                sched.step()
             loss_sum += loss.item() * batch
             seen += batch
 
