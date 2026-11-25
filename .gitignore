@@ -1,0 +1,24 @@
+# data and model outputs never go in git (too big; data has consent rules)
+data/*
+!data/README.md
+runs/
+wandb/
+*.pt
+*.pth
+*.ckpt
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# secrets and editors
+.env
+kaggle.json
+.vscode/
+.idea/
+.DS_Store

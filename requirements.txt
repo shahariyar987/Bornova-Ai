@@ -1,0 +1,21 @@
+# Core (laptop + Kaggle/Colab). Kaggle and Colab already have torch: there,
+# run `pip install -r requirements.txt` anyway; it skips what is installed.
+torch>=2.2
+torchvision>=0.17
+numpy
+opencv-python-headless>=4.9
+pyyaml
+pandas
+tqdm
+pytest
+jiwer          # only used to double-check our own CER/WER in tests
+wandb
+
+# Stage 2 (from Week 5)
+transformers>=4.40
+# normalizer for BanglaBERT: pip install git+https://github.com/csebuetnlp/normalizer
+
+# Demo (from Week 6), uncomment when needed
+# fastapi
+# uvicorn
+# gradio

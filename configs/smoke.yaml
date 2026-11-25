@@ -1,0 +1,24 @@
+# Tiny run on fake data: checks that the code works. Runs on a laptop CPU in ~1 minute.
+# First: python scripts/make_dummy_data.py
+seed: 42
+output_dir: runs/smoke
+wandb: false
+
+data:
+  csv: data/dummy/lines.csv
+  height: 64
+  max_width: 512
+
+model:
+  backbone: small        # small (no download) | resnet18 (pretrained, needs internet)
+  sequence: bilstm       # bilstm = CRNN baseline | transformer
+  hidden: 128
+  layers: 2
+
+train:
+  epochs: 2
+  batch_size: 8
+  lr: 0.001
+  augment: true
+  amp: true
+  num_workers: 0

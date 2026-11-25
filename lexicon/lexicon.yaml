@@ -1,0 +1,38 @@
+# EXAMPLE ENTRIES ONLY. Every sense and IPA string here must be checked by two
+# native speakers against the IPA guideline before lexicon v1 is frozen.
+# Owner: Rubayet. Load and validate with bornova.lexicon.load_lexicon().
+
+- lemma: মত
+  type: homograph            # homograph = IPA changes with the sense
+  suffixes: [ে, ের]          # surface forms: মতে, মতের
+  senses:
+    - id: মত_1
+      meaning_en: opinion
+      meaning_bn: অভিমত
+      pos: noun
+      ipa: mɔt̪
+    - id: মত_2
+      meaning_en: like, similar to
+      meaning_bn: সদৃশ
+      pos: postposition
+      ipa: mɔt̪o
+
+- lemma: বল
+  type: homograph            # mixed: two senses share /bɔl/, one differs
+  suffixes: [ে, ের, টা, টি]
+  senses:
+    - id: বল_1
+      meaning_en: ball
+      meaning_bn: খেলার বল
+      pos: noun
+      ipa: bɔl
+    - id: বল_2
+      meaning_en: strength
+      meaning_bn: শক্তি
+      pos: noun
+      ipa: bɔl
+    - id: বল_3
+      meaning_en: say (imperative)
+      meaning_bn: বলো
+      pos: verb
+      ipa: bolo              # TODO verify against the guideline

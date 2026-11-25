@@ -1,0 +1,31 @@
+# CNN + Transformer encoder (experiment E1, right side).
+# Identical to crnn_baseline.yaml except the sequence model, so the comparison is fair.
+seed: 42
+run_name: cnn-transformer-s42
+output_dir: runs/cnn-transformer-s42
+wandb: true
+wandb_project: bornova
+
+data:
+  csv: data/processed/lines.csv
+  root: data/processed
+  height: 64
+  max_width: 1024
+
+model:
+  backbone: resnet18
+  pretrained: true
+  sequence: transformer
+  hidden: 256
+  layers: 4
+  heads: 8
+  dropout: 0.1
+
+train:
+  epochs: 40
+  batch_size: 16
+  lr: 0.0003
+  weight_decay: 0.01
+  augment: true
+  amp: true
+  num_workers: 2

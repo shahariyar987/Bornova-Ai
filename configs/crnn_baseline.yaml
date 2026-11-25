@@ -1,0 +1,29 @@
+# CRNN baseline (experiment E1, left side). Train on a GPU (Kaggle/Colab).
+seed: 42
+run_name: crnn-baseline-s42      # change the seed AND the name for seeds 43, 44
+output_dir: runs/crnn-baseline-s42
+wandb: true
+wandb_project: bornova
+
+data:
+  csv: data/processed/lines.csv
+  root: data/processed          # image_path in the CSV is relative to this folder
+  height: 64
+  max_width: 1024
+
+model:
+  backbone: resnet18
+  pretrained: true
+  sequence: bilstm
+  hidden: 256
+  layers: 2
+  dropout: 0.1
+
+train:
+  epochs: 40
+  batch_size: 16
+  lr: 0.0003
+  weight_decay: 0.01
+  augment: true
+  amp: true
+  num_workers: 2
