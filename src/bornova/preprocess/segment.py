@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .page import binarize, to_gray
+from .page import binarize, clean_ink, to_gray
 
 Box = tuple[int, int, int, int]  # x1, y1, x2, y2 (pixels, x2/y2 exclusive)
 
@@ -25,6 +25,10 @@ class SegParams:
     min_height: int = 15      # px; thinner runs are merged or dropped
     split_ratio: float = 1.8  # runs taller than this x median height get split
     margin: int = 6           # px of padding around each crop
+    clean: bool = True        # remove page-edge blobs and long ruled lines first
+    min_height_ratio: float = 0.4   # drop lines thinner than this x median line height
+    min_width_ratio: float = 0.04   # drop lines narrower than this x page width
+    min_density: float = 0.03       # drop boxes where less than 3% of pixels are ink
 
 
 def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
@@ -36,6 +40,8 @@ def _runs(mask: np.ndarray) -> list[tuple[int, int]]:
 def segment_lines(page: np.ndarray, p: SegParams = SegParams()) -> list[Box]:
     """Return one bounding box per text line, top to bottom."""
     ink = binarize(to_gray(page))
+    if p.clean:
+        ink = clean_ink(ink)
     H, W = ink.shape
     profile = (ink > 0).sum(axis=1).astype(float)
     k = max(1, p.smooth)
@@ -62,13 +68,25 @@ def segment_lines(page: np.ndarray, p: SegParams = SegParams()) -> list[Box]:
         cuts.append(b)
         out += [(cuts[i], cuts[i + 1]) for i in range(pieces)]
 
-    boxes = []
+    # tight box per run, then drop boxes that don't look like a text line
+    tight = []
     for a, b in out:
-        cols = np.flatnonzero((ink[a:b] > 0).sum(axis=0) > 0)
+        colsum = (ink[a:b] > 0).sum(axis=0)
+        # ignore columns with a stray dot or two, so specks don't stretch the box
+        cols = np.flatnonzero(colsum >= max(2, 0.02 * (b - a)))
         if len(cols) == 0:
             continue
-        boxes.append((max(0, int(cols[0]) - p.margin), max(0, a - p.margin),
-                      min(W, int(cols[-1]) + 1 + p.margin), min(H, b + p.margin)))
+        x1, x2 = int(cols[0]), int(cols[-1]) + 1
+        density = float((ink[a:b, x1:x2] > 0).mean())
+        tight.append((x1, a, x2, b, density))
+    if not tight:
+        return []
+    med_h = float(np.median([b - a for _, a, _, b, _ in tight]))
+    boxes = []
+    for x1, a, x2, b, density in tight:
+        if (b - a) < p.min_height_ratio * med_h or (x2 - x1) < p.min_width_ratio * W or density < p.min_density:
+            continue
+        boxes.append((max(0, x1 - p.margin), max(0, a - p.margin), min(W, x2 + p.margin), min(H, b + p.margin)))
     return boxes
 
 
