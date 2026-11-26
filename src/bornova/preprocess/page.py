@@ -48,3 +48,22 @@ def rotate(img: np.ndarray, angle: float, border: int = 0) -> np.ndarray:
     h, w = img.shape[:2]
     m = cv2.getRotationMatrix2D((w / 2, h / 2), angle, 1.0)
     return cv2.warpAffine(img, m, (w, h), flags=cv2.INTER_LINEAR, borderValue=border)
+
+
+def clean_ink(ink: np.ndarray, line_frac: float = 3.0) -> np.ndarray:
+    """Remove ink that is not handwriting.
+
+    1. Blobs touching the page edge: scanner borders, shadows, the next page.
+    2. Long straight rules: printed notebook lines, folds, table borders.
+       A rule must be at least 1/line_frac of the page wide (or tall), much
+       longer than the matra (top bar) of even a long Bangla word, so matras stay.
+    """
+    H, W = ink.shape
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    x, y, w, h = (stats[:, i] for i in range(4))
+    touches = (x == 0) | (y == 0) | (x + w >= W) | (y + h >= H)
+    touches[0] = False
+    out = np.where(touches[labels], 0, ink).astype(np.uint8)
+    horiz = cv2.morphologyEx(out, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (max(40, int(W / line_frac)), 1)))
+    vert = cv2.morphologyEx(out, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, (1, max(40, int(H / line_frac)))))
+    return cv2.subtract(out, cv2.bitwise_or(horiz, vert))
