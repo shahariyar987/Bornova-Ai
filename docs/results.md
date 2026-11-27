@@ -108,3 +108,19 @@ Corruptions: noise sigma 25, Gaussian blur sigma 1.5, JPEG quality 15, linear sh
 
 Known label issues: punctuation is boxed only where the source text has it; a word written with a visible gap but stored as one word (e.g. করোনাভাইরাস) has one gold box; box margins differ between annotators.
 <!-- WORDSEG:END -->
+
+<!-- TEST:START -->
+## Test split (run once, 27 Nov 2026)
+
+Run once with `notebooks/stage1_segmentation.ipynb` §10 after every setting was frozen on val. Test writers (15) never appear in train or val.
+
+| Part | Test F1@0.5 | Test F1@0.7 | Test centre-match F1 | Val F1@0.5 |
+| --- | --- | --- | --- | --- |
+| Line detector, YOLOv8s (66 pages, 1,168 lines) | 0.992 | 0.884 | - | 0.998 |
+| Words in line crops, gap baseline v2 | 0.744 | 0.600 | 0.830 | 0.721 |
+| Words in line crops, YOLOv8s + padding | 0.933 | 0.813 | 0.968 | 0.928 |
+| Full pipeline on pages (64 of 66 pages) | 0.937 | 0.791 | 0.975 | 0.924 |
+
+Line detector on test: 1 missed line and 18 extra boxes out of 1,168 lines. Its F1@0.7 falls from 0.946 (val) to 0.884 (test): the lines are found, but box edges are less tight for the new writers.
+Full-pipeline val numbers here use the final pipeline (deskew only if |angle| >= 1°); the small drop at IoU 0.7 on val (0.765 → 0.745) comes from rotating gold boxes with the page, while centre-match F1 is unchanged (0.976).
+<!-- TEST:END -->
