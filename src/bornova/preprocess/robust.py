@@ -46,7 +46,7 @@ def deskew(im, max_deg=12, step=0.5):
     """Angle (degrees) that, passed to rot(), makes text lines horizontal."""
     g = cv2.resize(to_gray(im), None, fx=0.25, fy=0.25)
     ink = (255 - g).astype(np.uint8)
-    angles = np.arange(-max_deg, max_deg + 1e-6, step)
+    angles = sorted(np.arange(-max_deg, max_deg + 1e-6, step), key=abs)  # ties (e.g. blank page) -> 0 deg
     return float(max(angles, key=lambda d: np.var(rot(ink, d)[0].sum(1))))
 
 
