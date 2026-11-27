@@ -50,17 +50,34 @@ def deskew(im, max_deg=12, step=0.5):
     return float(max(angles, key=lambda d: np.var(rot(ink, d)[0].sum(1))))
 
 
-def warp(im, rng):
-    """Smooth elastic distortion (wavy lines, folded paper)."""
+def warp(im, gold, rng, text_h=None):
+    """Smooth elastic distortion (wavy lines, folded paper); gold boxes move with the same field.
+
+    Amplitude = 0.15 x text height (median gold box height), so pages and line crops get the same
+    relative distortion. The field is made on a 1/8 grid and upsampled (fast on full pages).
+    """
     H, W = im.shape[:2]
-    a, s = 0.04 * min(H, W), 0.08 * min(H, W)
+    if text_h is None:
+        text_h = float(np.median([b[3] - b[1] for b in gold])) if gold else 0.05 * min(H, W)
+    a, s = 0.15 * text_h, 3 * text_h
+    h, w = max(8, H // 8), max(8, W // 8)
 
     def field():
-        d = cv2.GaussianBlur(rng.uniform(-1, 1, (H, W)).astype(np.float32), (0, 0), s)
-        return d * (a / (np.abs(d).max() + 1e-6))
+        d = cv2.GaussianBlur(rng.uniform(-1, 1, (h, w)).astype(np.float32), (0, 0), max(0.5, s / 8))
+        d = cv2.resize(d, (W, H), interpolation=cv2.INTER_CUBIC)
+        return (d * (a / (np.abs(d).max() + 1e-6))).astype(np.float32)
 
+    dx, dy = field(), field()
     gx, gy = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
-    return cv2.remap(im, gx + field(), gy + field(), cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    out = cv2.remap(im, gx + dx, gy + dy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+    moved = []  # remap: new(x,y) = old(x+dx, y+dy), so an old point p lands near p - d(p)
+    for x1, y1, x2, y2 in gold:
+        xs = np.linspace(x1, x2, 6).astype(int).clip(0, W - 1)
+        ys = np.linspace(y1, y2, 4).astype(int).clip(0, H - 1)
+        X, Y = np.meshgrid(xs, ys)
+        nx, ny = X - dx[Y, X], Y - dy[Y, X]
+        moved.append((max(0, int(nx.min())), max(0, int(ny.min())), min(W - 1, int(nx.max())), min(H - 1, int(ny.max()))))
+    return out, moved
 
 
 def corrupt(name, im, gold, rng, fix_skew=False):
@@ -78,7 +95,7 @@ def corrupt(name, im, gold, rng, fix_skew=False):
         _, b = cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 15])
         return cv2.imdecode(b, 1), gold
     if name == "warp":
-        return warp(im, rng), gold
+        return warp(im, gold, rng)
     f = im.astype(np.float32)
     W = im.shape[1]
     if name == "noise":
