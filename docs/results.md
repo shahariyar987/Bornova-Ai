@@ -124,3 +124,47 @@ Run once with `notebooks/stage1_segmentation.ipynb` §10 after every setting was
 Line detector on test: 1 missed line and 18 extra boxes out of 1,168 lines. Its F1@0.7 falls from 0.946 (val) to 0.884 (test): the lines are found, but box edges are less tight for the new writers.
 Full-pipeline val numbers here use the final pipeline (deskew only if |angle| >= 1°); the small drop at IoU 0.7 on val (0.765 → 0.745) comes from rotating gold boxes with the page, while centre-match F1 is unchanged (0.976).
 <!-- TEST:END -->
+
+<!-- V2:START -->
+## Version 2, day 1 (2026-11-28): BanglaWriting baseline and YOLO26 check
+
+### BanglaWriting as a second external set
+- 260 writers, one page each, 21,234 word boxes with text (Mendeley `r43wkvdk4w` v1, CC BY-NC 3.0); 52 scans and 208 phone photos per the paper; we use `raw`.
+- Punctuation gets its own box, as in BN-HTRd (12.3% of BN-HTRd boxes are punctuation only), so no label conversion was needed.
+- `*` marks struck-out words (450 alone, 261 with text). Main numbers exclude them; predictions centred on them are ignored.
+- Writer-disjoint split train 160 / val 40 / test 60, seed 2026, frozen in `FYDP/03_Data/bw_split.csv`.
+
+### Baseline: version-1 pipeline, unchanged (YOLOv8s lines + YOLOv8s words), `*` excluded
+
+| split | pages | IoU0.5 P | R | F1 | centre P | R | F1 |
+|---|---|---|---|---|---|---|---|
+| train | 160 | 0.857 | 0.827 | 0.842 | 0.969 | 0.935 | 0.952 |
+| **val** | 40 | 0.867 | 0.850 | **0.858** | 0.965 | 0.946 | **0.955** |
+| test | 60 | 0.846 | 0.819 | 0.833 | 0.972 | 0.941 | 0.957 |
+| all | 260 | 0.856 | 0.829 | 0.842 | 0.969 | 0.938 | 0.953 |
+
+0.68 s per page on a T4. Recall is below precision on every split: missed words are the main error.
+Test is recorded only; version-2 decisions use val.
+
+### YOLOv8s vs YOLO26s word detector (BN-HTRd val, 1,351 line crops)
+Same packed training images (rebuilt with the same seed: 1,483 images, 88,736 boxes), same settings, AdamW lr 0.002 for both,
+evaluated with the notebook's §7–§8 cells in one session.
+
+| | gap baseline | **YOLOv8s** | YOLO26s |
+|---|---|---|---|
+| mAP50 / mAP50-95 | – | 0.924 / 0.562 | 0.933 / 0.565 |
+| best epoch / stopped / hours | – | 17 / 32 / 1.02 | 4 / 19 / 0.68 |
+| chosen imgsz / conf / min_ar | – | 1024 / 0.35 / 18 | 1024 / 0.45 / 18 |
+| word F1 @ IoU 0.5 | 0.721 | **0.928** | 0.919 |
+| word F1 @ IoU 0.7 | 0.547 | **0.788** | 0.780 |
+| centre-match F1 | 0.828 | **0.973** | 0.961 |
+| extra / missed words (%) | 4.4 / 11.3 | **1.5 / 1.2** | 3.2 / 1.7 |
+
+YOLO26s learns faster and is slightly higher on mAP, but at the operating confidence it gives twice as many extra boxes,
+so it is slightly lower on our metrics. One seed each, so we only claim that YOLO26s gives no improvement here.
+**YOLOv8s stays as the line-crop word detector.** Both will be compared again for page-level and OBB detection.
+YOLOv8s numbers reproduced the version-1 report exactly.
+
+Files: `04_Runs/banglawriting/bw_baseline_v8s.csv`, `04_Runs/banglawriting/v2_day1_summary.json`,
+`04_Runs/yolo_words/y26s_pack8_e60/`, `03_Data/yolo_words_packed.zip`.
+<!-- V2:END -->
