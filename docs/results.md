@@ -125,8 +125,8 @@ Line detector on test: 1 missed line and 18 extra boxes out of 1,168 lines. Its 
 Full-pipeline val numbers here use the final pipeline (deskew only if |angle| >= 1°); the small drop at IoU 0.7 on val (0.765 → 0.745) comes from rotating gold boxes with the page, while centre-match F1 is unchanged (0.976).
 <!-- TEST:END -->
 
-<!-- V2:START -->
-## Version 2, day 1 (2026-11-28): BanglaWriting baseline and YOLO26 check
+<!-- SEGV2-1:START -->
+## Segmentation v2 (Stage 1), part 1: model choice and BanglaWriting baseline
 
 ### BanglaWriting as a second external set
 - 260 writers, one page each, 21,234 word boxes with text (Mendeley `r43wkvdk4w` v1, CC BY-NC 3.0); 52 scans and 208 phone photos per the paper; we use `raw`.
@@ -167,4 +167,77 @@ YOLOv8s numbers reproduced the version-1 report exactly.
 
 Files: `04_Runs/banglawriting/bw_baseline_v8s.csv`, `04_Runs/banglawriting/v2_day1_summary.json`,
 `04_Runs/yolo_words/y26s_pack8_e60/`, `03_Data/yolo_words_packed.zip`.
-<!-- V2:END -->
+<!-- SEGV2-1:END -->
+
+<!-- SEGV2-2:START -->
+## Segmentation v2 (Stage 1), part 2: orientation, page-level words, line layout
+
+"Segmentation v2" is the second version of Stage 1 (line and word segmentation) only, not of BornovaAI as a whole.
+Segmentation v1 = line detector → word detector inside line crops (sections above).
+
+All numbers are on **val** (BN-HTRd val 72 pages + BanglaWriting val 40 pages, writer-disjoint). Test sets are untouched.
+Code: `bornova.preprocess.{orient, phone_aug, page_words, layout, page_eval, seg_v2_pipeline}`; notebook §11.
+
+### Pipeline
+photo → orientation (0/90/180/270°, YOLOv8s-cls) → words on the whole page (YOLOv8s, imgsz 1280; second pass on a
+2× canvas for very large writing; duplicate fragments removed) → lines by mutual nearest left/right neighbours,
+a second grouping pass in a de-skewed coordinate frame, robust straight/quadratic fit per line → angle per word →
+straightened crops in reading order → optional clean white page with matras aligned.
+The page itself is never rotated by a small angle, so lines tilted in opposite directions or curved on one page are handled.
+
+### Orientation classifier
+| split | accuracy |
+|---|---|
+| val | 1.000 (456/456) |
+| test (looked at once) | 0.998 (503/504; one r270 read as r090) |
+
+Training data: every page × 4 quarter turns, phone-like augmentation (`phone_aug.ORIENT`). Best epoch 5, 39 min on T4.
+
+### Page-level word detector vs segmentation v1 (val, IoU ≥ 0.5 one-to-one; struck-out words not scored)
+| dataset | pipeline | IoU F1 | centre F1 |
+|---|---|---|---|
+| BN-HTRd | seg v1 (lines → words) | 0.926 | 0.975 |
+| BN-HTRd | seg v2 (page) | 0.938 | 0.981 |
+| BanglaWriting | seg v1 | 0.858 | 0.955 |
+| BanglaWriting | seg v2 | 0.960 | 0.977 |
+
+conf 0.35 (chosen on val). Speed on T4: seg v1 0.68 s/page, seg v2 0.03 s/page. Detector: val mAP50 0.953, best epoch 32 of 47, 1.95 h.
+Caveat: seg v2 was trained on BanglaWriting train pages (other writers); seg v1 never saw BanglaWriting.
+
+### Clean-up rules (val)
+| setting | BN-HTRd IoU F1 | BanglaWriting IoU F1 |
+|---|---|---|
+| none | 0.938 | 0.960 (R 0.966) |
+| + empty-box removal | – | 0.941 (deletes punctuation) |
+| + border-box removal | – | 0.959 |
+| **two scales + fragment removal (default)** | **0.938** | **0.962** (centre 0.980) |
+
+Fragment removal needs the fragment to be ≥ 0.15 of the larger box's area, so a dari or comma next to a word is kept.
+Segmentation favours recall; junk can be dropped later by HTR confidence or the lexicon.
+
+### Lines and reading order (BN-HTRd val, F1 of neighbouring word pairs)
+| condition | gold boxes | detector boxes | line order right |
+|---|---|---|---|
+| straight | 0.974 | 0.897 | 72/72 |
+| ±5° | 0.974 | 0.899 | 72/72 |
+| ±10° | 0.968 | 0.893 | 71/72 |
+| wave warp (mild) | 0.974 | 0.898 | 72/72 |
+
+The gap between the two columns is detection error, not grouping. On synthetic pages with mixed slopes and curved lines:
+pair F1 0.996, line order 100/100, mean per-word angle error 0.71° (4.43° without straightening).
+
+### Own phone photos (4, not a score)
+All orientations right. Bangla words recovered in all four; remaining errors: a small fragment, a margin stroke,
+small junk at the top edge. English letters are out of scope (the "i" in "Hi" was missed).
+
+### Limits and next steps
+* Junk boxes (ruled lines, red margins, underlines, page edges) → retrain the page detector with negative examples and zoom-in crops.
+* Tilt beyond ~15° per line → oriented boxes (OBB).
+* Ink of neighbouring lines inside a crop → masking.
+* Fine-tune and learning curve on our own pages (group A), final single test run on BN-HTRd test, BanglaWriting test and group B.
+
+### Tests
+`tests/test_seg_v2_*.py`: layout on synthetic pages (mixed/opposite slopes, curves, 5–12° pages), fragment removal keeps
+punctuation, two-scale union with a fake detector, orientation helpers, pipeline end to end with fake models, and a
+pixel-exact check that `phone_aug` reproduces the 29 Nov dataset scripts (`tests/legacy/`).
+<!-- SEGV2-2:END -->
