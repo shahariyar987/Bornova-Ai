@@ -241,3 +241,64 @@ small junk at the top edge. English letters are out of scope (the "i" in "Hi" wa
 punctuation, two-scale union with a fake detector, orientation helpers, pipeline end to end with fake models, and a
 pixel-exact check that `phone_aug` reproduces the 29 Nov dataset scripts (`tests/legacy/`).
 <!-- SEGV2-2:END -->
+
+<!-- SEGV2-3:START -->
+## Segmentation v2 (Stage 1), part 3: page detector round 2
+
+Round 1 of the page-level word detector had three failures on our own phone photos: pieces cut out of a word,
+struck-out words detected as words, and margins / page edges detected as words. Round 2 changes only the training data.
+All numbers are on **val**; test sets are untouched.
+
+### Training data (`hard_aug.py`, `scripts/seg_v2_round2/`)
+* Two classes: 0 word, 1 struck. BanglaWriting label `*` alone = struck (450); a word with a small correction such as
+  `রপ্তানি*` stays a word (261). The first build counted both as struck; caught by eye and rebuilt with the same seeds.
+* Per page: one near-clean version, two phone-like versions with synthetic strike-throughs, ruled lines, red margins
+  and underlines (unlabeled), and one zoom-in crop (words 2-3x bigger; words cut by the window are painted out).
+  Plus 160 pages with no words. 801 train pages → 3,364 images, 313,671 words, 6,455 struck.
+* Fine-tuned from round 1 (same settings, seed 42), 35 epochs, early stop, 2.0 h on T4. Every epoch saved.
+
+### Epoch choice
+ultralytics picks the best epoch by the mean of both classes, so 74 struck boxes weigh as much as 13,017 words.
+We chose by word IoU F1 on val instead: **epoch 31, conf 0.35, raw F1 0.9477** (round 1: 0.9431). From epoch 12 on all
+epochs lie within 0.944–0.948, so the choice matters little; the chosen value is optimistic (picked on val).
+
+### Round 1 vs round 2 (val, full pipeline: two scales + fragment removal; BanglaWriting `*` alone not scored)
+| data | detector | IoU P | IoU R | IoU F1 | centre F1 | punctuation own box | struck words still boxed |
+|---|---|---|---|---|---|---|---|
+| BN-HTRd | round 1 | 0.941 | 0.936 | 0.938 | 0.982 | – | – |
+| BN-HTRd | round 2 | 0.943 | 0.943 | **0.943** | 0.985 | – | – |
+| BanglaWriting | round 1 | 0.960 | 0.964 | 0.962 | 0.980 | 311/336 | 57/74 (77%) |
+| BanglaWriting | round 2 | 0.967 | 0.961 | **0.964** | 0.982 | 309/336 | **21/74 (28%)** |
+
+**Hard val** (val pages with drawn margins, ruled lines, underlines and strike-throughs, phone-like; seeds differ from training,
+but the marks come from the same generator, so this favours round 2):
+| data | round 1 F1 | round 2 F1 | synthetic struck still boxed (r1 → r2) |
+|---|---|---|---|
+| BN-HTRd | 0.930 | **0.947** | 130/265 → 4/265 |
+| BanglaWriting | 0.941 | **0.965** | 118/142 → 14/142 |
+
+Boxes touching no word, 112 hard pages: 42 → 34.
+
+### Marks cut off a word box
+Share of matched words with > 1% of the word's ink outside the box (top / bottom / side), BN-HTRd:
+round 1 0.4% / 0.9% / 1.9%, round 2 0.5% / 0.8% / 3.7%. The side increase was checked by eye: in most of the 214 cases
+the **gold** box spans two words (e.g. "কর্মটির হিসেব") and round 2 splits them correctly; box width relative to gold is
+unchanged (median 1.023 vs 1.025). So BN-HTRd gold contains merged-word boxes that penalise correct splitting.
+One real error: round 2 sometimes splits a number into digits ("২৩"). BanglaWriting: side 2.4% → 2.0%.
+
+### Own phone photos (not a score)
+Fragments gone (`rub_hr_3`, `rub_hr_4`), margin stroke and page-edge junk gone (`rub_hr_4`, `rub_hr_5`), less top-edge
+junk (`sh_hr_2`), nothing lost (`rub_hr_1`: 8/8 boxes). Still wrong: a word crossed out with one long diagonal stroke
+(`rub_hr_1`) is not recognised as struck, and a long tail stroke ("বন্ধু") gets a low "struck" score.
+A rule "drop a word box under a struck box with conf ≥ τ" saved only 4 of 74 struck words on val (best τ 0.20) and
+would risk such words, so it is not used.
+
+### Layout fix found on the photos
+`rub_hr_5`: one steep line ("কি অবস্থা ?", the only line with 3 boxes) set the page skew for the whole page and split
+the straight line above it. The de-skewed second grouping pass is now kept only when it gives fewer lines. Synthetic
+skew tests (5/10/12°) unchanged; the reading-order numbers of part 2 should be re-measured with §11.7.
+
+### Open
+Punctuation merged into a word box ("আছে।") or doubled ("অবস্থা?" plus "?"); numbers split into digits; realistic
+strike-throughs (long diagonal, scribbles) and long-tail negatives for round 3, best with real crossed-out words in our own pages.
+<!-- SEGV2-3:END -->
