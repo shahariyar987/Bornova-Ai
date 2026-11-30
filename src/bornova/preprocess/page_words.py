@@ -68,14 +68,22 @@ def clean_boxes(page, boxes, contain: float | None = 0.6, frag_min: float = 0.15
     return [int(i) for i in np.where(keep)[0]]
 
 
-def _predict(det, img, imgsz, conf):
-    r = det.predict(img, imgsz=imgsz, conf=conf, max_det=1000, verbose=False)[0]
-    return r.boxes.xyxy.cpu().numpy().reshape(-1, 4), r.boxes.conf.cpu().numpy().reshape(-1)
+def _predict(det, img, imgsz, conf, word_class=None):
+    """word_class=None: every box (one-class detector). word_class=0: two-class detector
+    (0 word, 1 struck); NMS runs across classes, so a struck-out word suppresses a word box on the
+    same ink, and only class-0 boxes are returned."""
+    kw = {'agnostic_nms': True} if word_class is not None else {}
+    r = det.predict(img, imgsz=imgsz, conf=conf, max_det=1000, verbose=False, **kw)[0]
+    P, S = r.boxes.xyxy.cpu().numpy().reshape(-1, 4), r.boxes.conf.cpu().numpy().reshape(-1)
+    if word_class is not None:
+        k = r.boxes.cls.cpu().numpy().reshape(-1) == word_class
+        P, S = P[k], S[k]
+    return P, S
 
 
 def detect_words(det, page, imgsz: int = 1280, conf: float = 0.35, big: float = 0.10,
                  zoom: float = 2.0, multi: bool = True, contain: float | None = 0.6,
-                 min_ink: float | None = None, edge: float | None = None):
+                 min_ink: float | None = None, edge: float | None = None, word_class: int | None = None):
     """Detect word boxes on a whole (upright) page.
 
     Very large handwriting: if the median height of the taller half of the boxes exceeds
@@ -83,10 +91,12 @@ def detect_words(det, page, imgsz: int = 1280, conf: float = 0.35, big: float = 
     canvas (words then appear at the scale seen in training). With multi=True both scales
     are united and fragments removed; with multi=False the zoomed result replaces the first.
     Finally clean_boxes(contain, min_ink, edge) is applied.
+    word_class: None for the one-class detector (round 1); 0 for the round-2 detector, whose
+    class 1 marks struck-out words that must not be returned.
 
     Returns (boxes Nx4 float array in page coordinates, info dict with 'zoomed' and 'n').
     """
-    P, S = _predict(det, page, imgsz, conf)
+    P, S = _predict(det, page, imgsz, conf, word_class)
     info = {'zoomed': False}
     H, W = page.shape[:2]
     if len(P):
@@ -99,7 +109,7 @@ def detect_words(det, page, imgsz: int = 1280, conf: float = 0.35, big: float = 
             canvas = np.empty((CH, CW) + page.shape[2:], page.dtype)
             canvas[:] = col if page.ndim == 3 else col[0]
             canvas[y0:y0 + H, x0:x0 + W] = page
-            P2, S2 = _predict(det, canvas, imgsz, conf)
+            P2, S2 = _predict(det, canvas, imgsz, conf, word_class)
             if len(P2):
                 P2 = P2 - np.array([x0, y0, x0, y0], float)
                 P2[:, [0, 2]] = P2[:, [0, 2]].clip(0, W)
