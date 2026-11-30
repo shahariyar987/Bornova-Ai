@@ -68,7 +68,13 @@ def group_lines(boxes, max_iter: int = 2, skew_pass: bool = True):
     if skew_pass and len(B) > 2:
         deg = page_skew(B, lines)
         if abs(deg) >= 2.0:
-            lines = _group(_deskew_boxes(B, deg), max_iter)
+            # The second pass exists to re-join lines that a skewed page broke apart, so it is
+            # kept only when it gives fewer lines. Otherwise one steep line (the only line with
+            # 3+ words, e.g. "কি অবস্থা ?" in rub_hr_5) would tilt the frame for every other
+            # line and split straight ones.
+            lines2 = _group(_deskew_boxes(B, deg), max_iter)
+            if len(lines2) < len(lines):
+                lines = lines2
     return lines
 
 

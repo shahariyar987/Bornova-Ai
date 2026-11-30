@@ -169,3 +169,13 @@ def test_straight_crop_keeps_dot_and_descender_on_steep_words(mark):
         crop = LY.straight_crop(page, [xs.min() - 2, ys.min() - 2, xs.max() + 2, ys.max() + 2], -deg)
         kept = (cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) < 128).sum() / g.sum()
         assert kept > 0.97, (mark, deg, kept)
+
+
+def test_one_steep_line_does_not_tilt_the_rest():
+    """rub_hr_5: 'ভালো আছে।' (straight) above 'কি অবস্থা? ?' (about 25 degrees, the only line
+    with 3 boxes). The skew pass used to tilt the frame by that one line and split the straight one."""
+    B = np.array([[452, 110, 550, 165], [553, 112, 663, 157], [608, 153, 632, 183],
+                  [540, 155, 638, 210], [486, 186, 536, 237]], float)
+    lines = [sorted(o['idx']) for o in LY.layout(B)]
+    assert sorted(lines) == [[0, 1], [2, 3, 4]]
+    assert LY.layout(B)[0]['idx'] == [0, 1]                       # reading order: top line first
