@@ -218,7 +218,14 @@ def _true_size(w, h, deg):
 
 
 def straight_crop(page, box, deg, pad: int = 3):
-    """Rotate the word by -deg around its centre and cut it out upright."""
+    """Rotate the word by -deg around its centre and cut it out upright.
+
+    The crop size comes from the ink, not only from geometry: handwriting is not a perfect
+    tilted rectangle, so the size implied by the box (`_true_size`) can cut off a dot, a '!'
+    or a descender. Ink inside the detector box that touches the word (after a small
+    dilation) is always kept; ink from neighbouring lines that only reaches into the box's
+    corners stays outside.
+    """
     x1, y1, x2, y2 = map(float, box)
     w, h = x2 - x1, y2 - y1
     cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
@@ -231,11 +238,32 @@ def straight_crop(page, box, deg, pad: int = 3):
         return page[b:int(min(y2 + pad, H)), a:int(min(x2 + pad, W))].copy()
     border = tuple(map(float, np.median(sub.reshape(-1, sub.shape[2] if sub.ndim == 3 else 1), 0)))
     M = cv2.getRotationMatrix2D((cx - X1, cy - Y1), deg, 1.0)
-    rot = cv2.warpAffine(sub, M, (sub.shape[1], sub.shape[0]), flags=cv2.INTER_LINEAR,
-                         borderMode=cv2.BORDER_CONSTANT, borderValue=border)
-    tw, th = _true_size(w, h, deg)
-    a, b = int(round(cx - X1 - tw / 2 - pad)), int(round(cy - Y1 - th / 2 - pad))
-    a2, b2 = a + int(tw) + 2 * pad, b + int(th) + 2 * pad
+    size = (sub.shape[1], sub.shape[0])
+    rot = cv2.warpAffine(sub, M, size, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=border)
+    inbox = np.zeros(sub.shape[:2], np.uint8)
+    inbox[int(max(y1 - Y1, 0)):int(y2 - Y1) + 1, int(max(x1 - X1, 0)):int(x2 - X1) + 1] = 255
+    inbox = cv2.warpAffine(inbox, M, size, flags=cv2.INTER_NEAREST) > 0
+
+    tw, th = _true_size(w, h, deg)                       # geometric core of the word
+    ccx, ccy = cx - X1, cy - Y1
+    core = [ccx - tw / 2, ccy - th / 2, ccx + tw / 2, ccy + th / 2]
+    ext = list(core)
+    g = cv2.cvtColor(rot, cv2.COLOR_BGR2GRAY) if rot.ndim == 3 else rot
+    vals = g[inbox]
+    if vals.size > 20 and np.ptp(vals) > 30:
+        thr, _ = cv2.threshold(vals.reshape(-1, 1), 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        ink = ((g <= thr) & inbox).astype(np.uint8)
+        k = max(3, int(round(min(tw, th) * 0.25)) | 1)
+        blobs = cv2.dilate(ink, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (k, k)))
+        n, lab = cv2.connectedComponents(blobs)
+        ci = [int(max(core[1], 0)), int(core[3]) + 1, int(max(core[0], 0)), int(core[2]) + 1]
+        touch = set(np.unique(lab[ci[0]:ci[1], ci[2]:ci[3]])) - {0}
+        if touch:
+            ys, xs = np.where(np.isin(lab, list(touch)) & (ink > 0))
+            if len(xs):
+                ext = [min(ext[0], xs.min()), min(ext[1], ys.min()), max(ext[2], xs.max() + 1), max(ext[3], ys.max() + 1)]
+    a, b = int(math.floor(ext[0])) - pad, int(math.floor(ext[1])) - pad
+    a2, b2 = int(math.ceil(ext[2])) + pad, int(math.ceil(ext[3])) + pad
     a, b = max(a, 0), max(b, 0)
     a2, b2 = min(max(a2, a + 1), rot.shape[1]), min(max(b2, b + 1), rot.shape[0])
     return rot[b:b2, a:a2].copy()

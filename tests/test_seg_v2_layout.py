@@ -145,3 +145,27 @@ def test_headline_row_finds_matra():
     g[12:15, 5:115] = 0                                   # matra
     g[15:50, 30:34] = 0; g[15:50, 80:84] = 0              # stems
     assert 12 <= LY.headline_row(g) <= 14
+
+
+@pytest.mark.parametrize('mark', ['!', '?'])
+def test_straight_crop_keeps_dot_and_descender_on_steep_words(mark):
+    """rub_hr_5 ("কি অবস্থা?"): on a ~20 degree line the '?' after a word was cut off by the
+    geometric crop size."""
+    import cv2
+    for deg in (5, 12, 20, 25):
+        w = np.full((140, 520, 3), 235, np.uint8)
+        cv2.putText(w, 'abcdefg', (10, 95), cv2.FONT_HERSHEY_SCRIPT_SIMPLEX, 2.6, (40, 30, 30), 6)
+        if mark == '!':
+            cv2.line(w, (470, 30), (462, 90), (40, 30, 30), 7)
+        else:                                                          # hook of '?'
+            cv2.ellipse(w, (470, 45), (18, 18), 0, 180, 450, (40, 30, 30), 7)
+            cv2.line(w, (470, 63), (466, 90), (40, 30, 30), 7)
+        cv2.circle(w, (466 if mark == '?' else 458, 112), 7, (40, 30, 30), -1)   # the separate dot
+        M = cv2.getRotationMatrix2D((260, 70), deg, 1)
+        M[0, 2] += 190; M[1, 2] += 380
+        page = cv2.warpAffine(w, M, (900, 900), borderValue=(235, 235, 235))
+        g = cv2.cvtColor(page, cv2.COLOR_BGR2GRAY) < 128
+        ys, xs = np.where(g)
+        crop = LY.straight_crop(page, [xs.min() - 2, ys.min() - 2, xs.max() + 2, ys.max() + 2], -deg)
+        kept = (cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY) < 128).sum() / g.sum()
+        assert kept > 0.97, (mark, deg, kept)

@@ -12,11 +12,13 @@ class _T:
 
 
 class _Boxes:
-    def __init__(self, xyxy, conf): self.xyxy, self.conf = _T(xyxy), _T(conf)
+    def __init__(self, xyxy, conf, cls=None):
+        self.xyxy, self.conf = _T(xyxy), _T(conf)
+        self.cls = _T(np.zeros(len(conf)) if cls is None else cls)
 
 
 class _Res:
-    def __init__(self, xyxy, conf): self.boxes = _Boxes(xyxy, conf)
+    def __init__(self, xyxy, conf, cls=None): self.boxes = _Boxes(xyxy, conf, cls)
 
 
 class FakeDet:
@@ -81,3 +83,24 @@ def test_counts_and_order_metrics():
     assert s['F1'] == 1.0
     s = pair_f1([[0, 2, 1]], [0, 0, 0], [0, 1, 2])
     assert s['tp'] == 0
+
+
+class FakeDet2:
+    """Two-class detector: returns word (0) and struck (1) boxes; records the NMS mode asked for."""
+    def __init__(self, boxes, cls):
+        self.boxes, self.cls, self.kw = boxes, cls, None
+
+    def predict(self, img, **kw):
+        self.kw = kw
+        return [_Res(self.boxes, np.full(len(self.boxes), 0.9), self.cls)]
+
+
+def test_two_class_detector_returns_words_only():
+    page = _page()
+    det = FakeDet2([[95, 95, 320, 165], [400, 400, 520, 460], [303, 118, 314, 162]], [0, 1, 0])
+    P, _ = detect_words(det, page, word_class=0)
+    assert det.kw.get('agnostic_nms') is True
+    assert len(P) == 2 and not any(abs(p[0] - 400) < 1 for p in P)
+    det1 = FakeDet2([[95, 95, 320, 165], [400, 400, 520, 460]], [0, 1])
+    P1, _ = detect_words(det1, page)                     # round-1 behaviour unchanged: every box
+    assert len(P1) == 2 and 'agnostic_nms' not in det1.kw

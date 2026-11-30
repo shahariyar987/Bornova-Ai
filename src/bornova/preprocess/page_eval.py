@@ -78,3 +78,55 @@ def pair_f1(pred_lines, gold_line, gold_pos):
     p, r = tp / max(len(pred_pairs), 1), tp / max(len(gold_pairs), 1)
     return {'tp': tp, 'pred': len(pred_pairs), 'gold': len(gold_pairs),
             'P': p, 'R': r, 'F1': 2 * p * r / max(p + r, 1e-9)}
+
+
+# ---- detector round 2: what the totals hide ----
+PUNCT = set('।॥,;:?!.-–—\'"‘’“”()[]/')
+
+
+def is_punct(label: str) -> bool:
+    """A gold box that holds only punctuation (BanglaWriting labels)."""
+    t = label.replace('*', '').strip()
+    return bool(t) and all(ch in PUNCT for ch in t)
+
+
+def punct_found(pred, punct_gold, max_ratio: float = 4.0):
+    """How many punctuation boxes got their own prediction: a predicted box whose centre lies in
+    the mark and that is at most `max_ratio` times its area (not swallowed by a word box)."""
+    found = 0
+    for g in punct_gold:
+        ga = max((g[2] - g[0]) * (g[3] - g[1]), 1.0)
+        found += any(_centre_in(p, g) and (p[2] - p[0]) * (p[3] - p[1]) <= max_ratio * ga for p in pred)
+    return np.array([found, len(punct_gold)])
+
+
+def struck_hits(pred, struck):
+    """How many fully struck-out words still got a word box centred on them."""
+    return np.array([sum(any(_centre_in(p, s) for p in pred) for s in struck), len(struck)])
+
+
+def cut_marks(gray, pred, gold, thr: float = 0.01, iou: float = 0.5):
+    """For matched word pairs: does the predicted box leave ink of the gold word outside?
+    Counts [pairs, top cut, bottom cut, side cut]. A side is cut when more than `thr` of the
+    word's ink lies beyond the predicted edge (rephas/chandrabindu on top, u-kar/nukta at the
+    bottom, i-kar on the left ...)."""
+    import cv2
+    out = np.zeros(4, int)
+    for a, b in match_pairs(pred, gold, iou).items():
+        g = [int(round(v)) for v in gold[b]]
+        p = pred[a]
+        crop = gray[max(g[1], 0):g[3], max(g[0], 0):g[2]]
+        if crop.size < 20 or np.ptp(crop) < 30:
+            continue
+        thr_v, _ = cv2.threshold(crop, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        ink = crop <= thr_v                    # Otsu returns the dark level itself on two-tone crops
+        tot = ink.sum()
+        if tot == 0:
+            continue
+        y_top, y_bot = int(round(p[1])) - max(g[1], 0), int(round(p[3])) - max(g[1], 0)
+        x_l, x_r = int(round(p[0])) - max(g[0], 0), int(round(p[2])) - max(g[0], 0)
+        top = ink[:max(y_top, 0)].sum() / tot
+        bot = ink[max(y_bot, 0):].sum() / tot
+        side = (ink[:, :max(x_l, 0)].sum() + ink[:, max(x_r, 0):].sum()) / tot
+        out += [1, top > thr, bot > thr, side > thr]
+    return out
